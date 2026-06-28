@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Zen Vortex</title>
+    <style>
+        body { margin: 0; overflow: hidden; background: #050508; cursor: none; }
+        canvas { display: block; }
+        #ui {
+            position: absolute; top: 20px; left: 20px; color: #e0e0e0;
+            font-family: system-ui, sans-serif; font-size: 14px; 
+            background: rgba(0,0,0,0.6); padding: 10px 15px; border-radius: 8px;
+            pointer-events: none; user-select: none; border: 1px solid rgba(255,255,255,0.1);
+        }
+        #ui h2 { margin: 0 0 5px 0; font-size: 16px; color: #fff; }
+        #ui p { margin: 0; opacity: 0.8; }
+    </style>
+</head>
+<body>
+    <div id="ui">
+        <h2>Zen Vortex</h2>
+        <p>Move your mouse to control the gravity well. Watch them spiral.</p>
+    </div>
+
+    <canvas id="canvas"></canvas>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+
+        let width = canvas.width = window.innerWidth;
+        let height = canvas.height = window.innerHeight;
+
+        // --- State ---
+        const mouse = { x: width / 2, y: height / 2 };
+        const vortex = { x: width / 2, y: height / 2, radius: 20 };
+        
+        let orbs = [];
+        let sparks = [];
+        
+        const colors = ['#00f5d4', '#f15bb5', '#fee440', '#00bbf9', '#9b5de5'];
+        
+        // --- Input ---
+        window.addEventListener('mousemove', (e) => {
+            mouse.x = e.clientX;
+            mouse.y = e.clientY;
+        });
+        
+        window.addEventListener('touchmove', (e) => {
+            e.preventDefault();
+            mouse.x = e.touches[0].clientX;
+            mouse.y = e.touches[0].clientY;
+        }, { passive: false });
+
+        window.addEventListener('resize', () => {
+            width = canvas.width = window.innerWidth;
+            height = canvas.height = window.innerHeight;
+        });
+
+        // --- Entity Factories ---
+        function spawnOrb() {
+            // Spawn from random edge
+            const edge = Math.floor(Math.random() * 4);
+            let x, y;
+            if (edge === 0) { x = Math.random() * width; y = -20; }
+            else if (edge === 1) { x = width + 20; y = Math.random() * height; }
+            else if (edge === 2) { x = Math.random() * width; y = height + 20; }
+            else { x = -20; y = Math.random() * height; }
+
+            orbs.push({
+                x, y,
+                vx: 0, vy: 0,
+                size: Math.random() * 8 + 6,
+                color: colors[Math.floor(Math.random() * colors.length)],
+                angle: Math.random() * Math.PI * 2,
+                rotSpeed: (Math.random() - 0.5) * 0.1
+            });
+        }
+
+        function spawnSparks(x, y, color) {
+            for (let i = 0; i < 12; i++) {
+                const angle = Math.random() * Math.PI * 2;
+                const speed = Math.random() * 4 + 2;
+                sparks.push({
+                    x, y,
+                    vx: Math.cos(angle) * speed,
+                    vy: Math.sin(angle) * speed,
+                    life: 1.0,
+                    decay: Math.random() * 0.03 + 0.02,
+                    size: Math.random() * 3 + 1,
+                    color
+                });
+            }
+        }
+
+        // --- Main Loop ---
+        let frameCount = 0;
+
+        function update() {
+            // Smooth vortex movement (lerp)
+            vortex.x += (mouse.x - vortex.x) * 0.1;
+            vortex.y += (mouse.y - vortex.y) * 0.1;
+
+            // Spawn orbs
+            frameCount++;
+            if (frameCount % 4 === 0 && orbs.length < 150) {
+                spawnOrb();
+            }
+
+            // Update orbs
+            for (let i = orbs.length - 1; i >= 0; i--) {
+                const orb = orbs[i];
+                const dx = vortex.x - orb.x;
+                const dy = vortex.y - orb.y;
+                const dist = Math.sqrt(dx * dx + dy * dy);
+
+                if (dist < vortex.radius) {
+                    // Consumed by vortex
+                    spawnSparks(orb.x, orb.y, orb.color);
+                    orbs.splice(i, 1);
+                    continue;
+                }
+
+                // Gravity pull
+                const force = 0.5;
+                orb.vx += (dx / dist) * force;
+                orb.vy += (dy / dist) * force;
+
+                // Tangential force (creates the spiral)
+                const tangentForce = 0.3;
+                orb.vx += (-dy / dist) * tangentForce;
+                orb.vy += (dx / dist) * tangentForce;
+
+                // Friction to prevent infinite acceleration
+                orb.vx *= 0.98;
+                orb.vy *= 0.98;
+
+                orb.x += orb.vx;
+                orb.y += orb.vy;
+                orb.angle += orb.rotSpeed;
+            }
+
+            // Update sparks
+            for (let i = sparks.length - 1; i >= 0; i--) {
+                const s = sparks[i];
+                s.x += s.vx;
+                s.y += s.vy;
+                s.vx *= 0.95;
+                s.vy *= 0.95;
+                s.life -= s.decay;
+                if (s.life <= 0) sparks.splice(i, 1);
+            }
+        }
+
+        function draw() {
+            // Fade effect for trails
+            ctx.fillStyle = 'rgba(5, 5, 8, 0.2)';
+            ctx.fillRect(0, 0, width, height);
+
+            // Additive blending for neon glow
+            ctx.globalCompositeOperation = 'lighter';
+
+            // Draw sparks
+            sparks.forEach(s => {
+                ctx.beginPath();
+                ctx.arc(s.x, s.y, s.size * s.life, 0, Math.PI * 2);
+                ctx.fillStyle = s.color;
+                ctx.globalAlpha = s.life;
+                ctx.fill();
+            });
+
+            // Draw orbs
+            ctx.globalAlpha = 1;
+            orbs.forEach(orb => {
+                ctx.save();
+                ctx.translate(orb.x, orb.y);
+                ctx.rotate(orb.angle);
+                
+                // Glow
+                ctx.shadowColor = orb.color;
+                ctx.shadowBlur = 15;
+                
+                ctx.fillStyle = orb.color;
+                ctx.fillRect(-orb.size / 2, -orb.size / 2, orb.size, orb.size);
+                ctx.restore();
+            });
+
+            // Draw Vortex Core
+            ctx.shadowColor = '#ffffff';
+            ctx.shadowBlur = 30;
+            ctx.beginPath();
+            ctx.arc(vortex.x, vortex.y, vortex.radius, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
+            ctx.fill();
+            
+            // Inner dark hole
+            ctx.shadowBlur = 0;
+            ctx.beginPath();
+            ctx.arc(vortex.x, vortex.y, vortex.radius * 0.6, 0, Math.PI * 2);
+            ctx.fillStyle = '#050508';
+            ctx.fill();
+
+            // Reset composite operation
+            ctx.globalCompositeOperation = 'source-over';
+            ctx.globalAlpha = 1;
+        }
+
+        function loop() {
+            update();
+            draw();
+            requestAnimationFrame(loop);
+        }
+
+        loop();
+    </script>
+</body>
+</html>
